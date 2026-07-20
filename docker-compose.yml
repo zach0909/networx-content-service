@@ -1,0 +1,59 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: networx-content-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: content_service
+      MYSQL_USER: content
+      MYSQL_PASSWORD: content
+    ports:
+      # 3307 on the host: this machine may already have something on 3306, and a
+      # take-home should never fight the reviewer's existing MySQL.
+      - "3307:3306"
+    volumes:
+      # *.sql here is applied automatically on first boot of an empty data dir.
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+      - mysql_data:/var/lib/mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    healthcheck:
+      # Gate for the test suite: "container started" is not "server accepting
+      # connections", and the gap is several seconds on a cold volume.
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  # Separate database for the test suite so integration tests can truncate freely
+  # without wiping data you were poking at by hand.
+  mysql_test:
+    image: mysql:8.4
+    container_name: networx-content-mysql-test
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: content_service_test
+      MYSQL_USER: content
+      MYSQL_PASSWORD: content
+    ports:
+      - "3308:3306"
+    volumes:
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    # tmpfs: the test DB is disposable by definition, and keeping it in RAM makes
+    # the truncate-per-test cycle substantially faster.
+    tmpfs:
+      - /var/lib/mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+volumes:
+  mysql_data:
