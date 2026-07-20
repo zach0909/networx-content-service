@@ -13,10 +13,12 @@ final class Response
 {
     /**
      * @param mixed $body Any JSON-serialisable value, or null for no body.
+     * @param array<string, string> $headers Extra headers to emit (e.g. Location).
      */
     public function __construct(
         public readonly int $status,
         public readonly mixed $body = null,
+        public readonly array $headers = [],
     ) {
     }
 
@@ -35,6 +37,11 @@ final class Response
         return new self(204);
     }
 
+    public static function redirect(string $location, int $status = 301): self
+    {
+        return new self($status, null, ['Location' => $location]);
+    }
+
     public static function notFound(string $message = 'Not found'): self
     {
         return new self(404, ['error' => $message]);
@@ -48,6 +55,10 @@ final class Response
     public function send(): void
     {
         http_response_code($this->status);
+
+        foreach ($this->headers as $name => $value) {
+            header($name . ': ' . $value);
+        }
 
         if ($this->status === 204 || $this->body === null) {
             return;

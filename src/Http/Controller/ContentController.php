@@ -6,10 +6,12 @@ namespace App\Http\Controller;
 
 use App\Content\ContentService;
 use App\Content\ContentStatus;
+use App\Content\ContentType;
 use App\Content\InvalidContentException;
 use App\Http\Request;
 use App\Http\Response;
 use App\Slug\SlugConflictException;
+use App\Slug\SlugResolutionStatus;
 
 final class ContentController
 {
@@ -57,12 +59,7 @@ final class ContentController
     {
         $content = $this->contentService->getById((int) $request->param('id'));
 
-        if ($content === null) {
-            return Response::notFound('Content not found');
-        }
-
-        $isAdmin = false; //change this to check for admin through session cookie or something else
-        if (!$isAdmin && $content['status'] === ContentStatus::Draft->value) {
+        if ($content === null || $this->hiddenFromPublic($content)) {
             return Response::notFound('Content not found');
         }
 
@@ -99,5 +96,70 @@ final class ContentController
         }
 
         return Response::noContent();
+    }
+
+    /**
+     * PUT /content/{id}/slug — change a content item's slug, retiring the old one.
+     */
+    public function changeSlug(Request $request): Response
+    {
+        try {
+            $result = $this->contentService->changeSlug(
+                (int) $request->param('id'),
+                $request->body()['slug'] ?? null,
+            );
+        } catch (InvalidContentException | \InvalidArgumentException $e) {
+            return Response::error($e->getMessage(), 422);
+        } catch (SlugConflictException $e) {
+            return Response::error($e->getMessage(), 409);
+        }
+
+        if ($result === null) {
+            return Response::notFound('Content not found');
+        }
+
+        return Response::json($result);
+    }
+
+    /**
+     * GET /r/{type}/{slug} — resolve a URL to content: serve it (200), redirect a
+     * retired slug (301), 404 an unknown one, or 410 a deleted one.
+     */
+    public function resolve(Request $request): Response
+    {
+        $type = ContentType::fromUrlPrefix((string) $request->param('type'));
+
+        if ($type === null) {
+            return Response::notFound('Content not found');
+        }
+
+        $resolution = $this->contentService->resolve($type, (string) $request->param('slug'));
+
+        switch ($resolution->status) {
+            case SlugResolutionStatus::Current:
+                $content = $this->contentService->getById((int) $resolution->contentId);
+                if ($content === null || $this->hiddenFromPublic($content)) {
+                    return Response::notFound('Content not found');
+                }
+
+                return Response::json($content);
+
+            case SlugResolutionStatus::Redirect:
+                return Response::redirect('/r' . $resolution->canonicalUrl, 301);
+
+            case SlugResolutionStatus::Gone:
+                return Response::error('Content no longer available', 410);
+
+            case SlugResolutionStatus::NotFound:
+            default:
+                return Response::notFound('Content not found');
+        }
+    }
+
+    private function hiddenFromPublic(array $content): bool
+    {
+        $isAdmin = false; // change this to check for admin through session cookie or similar
+
+        return !$isAdmin && $content['status'] === ContentStatus::Draft->value;
     }
 }

@@ -29,4 +29,17 @@ final class SlugConflictException extends RuntimeException
             $slug,
         );
     }
+
+    public static function takenByHistory(ContentType $type, string $slug): self
+    {
+        return new self(
+            sprintf(
+                'Slug "%s" was previously used by another %s and stays reserved so its old URLs keep redirecting.',
+                $slug,
+                $type->value,
+            ),
+            $type,
+            $slug,
+        );
+    }
 }

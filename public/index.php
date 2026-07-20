@@ -31,6 +31,9 @@ $router->add('GET', '/content', $content->index(...));
 $router->add('GET', '/content/{id}', $content->show(...));
 $router->add('PUT', '/content/{id}', $content->update(...));
 $router->add('DELETE', '/content/{id}', $content->delete(...));
+$router->add('PUT', '/content/{id}/slug', $content->changeSlug(...));
+
+$router->add('GET', '/r/{type}/{slug}', $content->resolve(...));
 
 // Authors
 $router->add('POST', '/authors', $authors->create(...));

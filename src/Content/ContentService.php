@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Content;
 
+use App\Slug\SlugResolution;
 use App\Slug\SlugService;
 use PDO;
 use Throwable;
@@ -210,6 +211,46 @@ final class ContentService
         $stmt->execute(['id' => $id]);
 
         return $stmt->rowCount() > 0;
+    }
+
+    /**
+     *
+     * @return array{id: int, slug: string}|null
+     *
+     * @throws InvalidContentException when the slug is missing.
+     * @throws \InvalidArgumentException when the slug is malformed.
+     * @throws \App\Slug\SlugConflictException when the slug is taken by another item.
+     */
+    public function changeSlug(int $id, mixed $newSlug): ?array
+    {
+        $type = $this->getContentTypeFromContentId($id);
+        if ($type === null) {
+            return null;
+        }
+
+        if (!is_string($newSlug) || trim($newSlug) === '') {
+            throw new InvalidContentException('Missing required field: slug');
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $slug = $this->slugService->rename($id, $type, $newSlug);
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
+
+        return ['id' => $id, 'slug' => $slug];
+    }
+
+    /**
+     * Resolve a (type, slug) pair to a resolution outcome (serve / redirect /
+     * 404 / gone). The controller maps the outcome to an HTTP response.
+     */
+    public function resolve(ContentType $type, string $slug): SlugResolution
+    {
+        return $this->slugService->resolve($type, $slug);
     }
 
     /**
